@@ -4,13 +4,18 @@
 
   const feed = document.getElementById("feed");
   const searchInput = document.getElementById("search-input");
+  const searchClearBtn = document.getElementById("search-clear");
+  const searchKbd = document.getElementById("search-kbd");
   const searchMeta = document.getElementById("search-meta");
   const searchResults = document.getElementById("search-results");
   const totalStat = document.getElementById("stat-total");
   const rangeStat = document.getElementById("stat-range");
   const missingStat = document.getElementById("stat-missing");
+  const unnumberedStat = document.getElementById("stat-unnumbered");
+  const tgHeaderCount = document.getElementById("tg-header-count");
   const loaderRow = document.getElementById("loader-row");
-  const sectionToggle = document.getElementById("section-toggle");
+  const unnumberedBtn = document.getElementById("unnumbered-btn");
+  const backToTopBtn = document.getElementById("back-to-top");
   const scrollIndicator = document.getElementById("scroll-indicator");
   const fastScroller = document.getElementById("fast-scroller");
   const fastScrollerTrack = document.getElementById("fast-scroller-track");
@@ -31,6 +36,7 @@
   let postNumberMap = new Map();
 
   let currentIndex = 0;
+  let lastRenderedDateKey = null;
   let indicatorObserver = null;
   let isDragging = false;
   let indicatorHideTimer = null;
@@ -39,7 +45,7 @@
   let indicatorRAF = null;
   let pendingIndicatorIndex = -1;
 
-  let currentOrder = "asc";
+  let currentOrder = "desc";
   try {
     localStorage.removeItem("mustwatch_sort_order");
   } catch (_) {}
@@ -112,50 +118,98 @@
     const items = shown.map((m, i) => {
       const isLast = i === shown.length - 1 && extra > 0;
       const videoBadge = m.type === "video" ? `<span class="badge-video">▶</span>` : "";
-      return `<div style="position:relative">
+      return `<div class="feed-media-tile">
         <img data-src="${Archive.mediaUrl(m.path)}" alt="" class="lazy-thumb">
         ${videoBadge}
         ${isLast ? `<div class="extra-count">+${extra}</div>` : ""}
       </div>`;
     }).join("");
-    return `<a href="${permalink(post)}"><div class="feed-media-grid">${items}</div></a>`;
+    return `<a href="${permalink(post)}"><div class="feed-media-grid count-${shown.length}">${items}</div></a>`;
   }
 
   function linksHtml(links) {
     if (!links || links.length === 0) return "";
     if (links.length === 1) {
-      return `<div class="feed-links single">
-        <a class="link-btn" href="${links[0]}" target="_blank" rel="noopener noreferrer">▶ Watch / Open</a>
+      return `<div class="feed-links single tg-inline-btns">
+        <a class="link-btn" href="${links[0]}" target="_blank" rel="noopener noreferrer">
+          <span>▶ Watch / Open</span>
+          <span class="tg-ext-arrow">↗</span>
+        </a>
       </div>`;
     }
     const chips = links.map((l, i) =>
-      `<a class="link-btn" href="${l}" target="_blank" rel="noopener noreferrer">Link ${i + 1}</a>`
+      `<a class="link-btn" href="${l}" target="_blank" rel="noopener noreferrer">
+        <span>Link ${i + 1}</span>
+        <span class="tg-ext-arrow">↗</span>
+      </a>`
     ).join("");
-    return `<div class="feed-links">${chips}</div>`;
+    return `<div class="feed-links tg-inline-btns">${chips}</div>`;
+  }
+
+  function formatDividerDate(iso) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const yest = new Date(now.getTime() - 86400000);
+    const yestKey = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, "0")}-${String(yest.getDate()).padStart(2, "0")}`;
+    let label;
+    if (key === todayKey) label = "Today";
+    else if (key === yestKey) label = "Yesterday";
+    else label = d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+    return { key, label };
+  }
+
+  function formatBubbleTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
 
   function postHtml(post, index) {
-    const date = Archive.formatDate(post.date);
+    const timeStr = formatBubbleTime(post.date);
+    const fullDate = Archive.formatDate(post.date);
     const plainLabel = typeof post.post_id === "number" ? `POST #${post.post_id}` : "Unnumbered";
     const idLabel = typeof post.post_id === "number"
       ? `<span class="hash">#</span>${post.post_id}`
       : `Unnumbered`;
+    const mediaCount = (post.media || []).length;
+    const hasVideo = (post.media || []).some((m) => m.type === "video");
+    const mediaBadge = mediaCount > 1
+      ? `<span class="feed-media-count">${hasVideo ? "🎬" : "🖼"} ${mediaCount}</span>`
+      : "";
+    const cleanText = Archive.stripLinkLines(post.text).trim();
+    const textHtml = cleanText
+      ? `<div class="feed-text">${Archive.escapeHtml(cleanText)}</div>`
+      : "";
 
     return `
-      <article class="feed-post" id="feed-post-${index}" data-index="${index}" data-label="${Archive.escapeHtml(plainLabel)}">
-        <div class="feed-head">
-          <span class="feed-post-id">${idLabel}</span>
-          <span class="feed-date">${date}</span>
-        </div>
-        <div class="feed-media">${mediaHtml(post)}</div>
-        <div class="feed-body">
-          <div class="feed-text">${Archive.escapeHtml(Archive.stripLinkLines(post.text))}</div>
+      <div class="tg-msg-row" id="feed-post-${index}" data-index="${index}" data-label="${Archive.escapeHtml(plainLabel)}">
+        <img class="tg-msg-avatar" src="assets/img/profile.jpg" alt="" loading="lazy" />
+        <div class="tg-msg-col">
+          <article class="feed-post tg-bubble">
+            <div class="feed-head">
+              <div class="feed-head-left">
+                <span class="tg-sender-name">mustwatch69</span>
+                ${mediaBadge}
+              </div>
+              <span class="feed-post-id">${idLabel}</span>
+            </div>
+            <div class="feed-media">${mediaHtml(post)}</div>
+            <div class="feed-body">
+              ${textHtml}
+              <div class="feed-foot">
+                <span class="feed-date" title="${Archive.escapeHtml(fullDate)}">${timeStr || fullDate}</span>
+                <a class="feed-view" href="${permalink(post)}">Open <span class="tg-checks">✓✓</span></a>
+              </div>
+            </div>
+          </article>
           ${linksHtml(post.links)}
-          <div class="feed-foot">
-            <a class="feed-view" href="${permalink(post)}">View post →</a>
-          </div>
         </div>
-      </article>`;
+      </div>`;
   }
 
   // A single persistent observer, fed only the images from freshly-inserted
@@ -195,8 +249,17 @@
     const upto = Math.min(currentList.length, targetIndex + 1);
     if (upto <= renderedCount) return;
     const slice = currentList.slice(renderedCount, upto);
-    const html = slice.map((post, i) => postHtml(post, renderedCount + i)).join("");
-    feed.insertAdjacentHTML("beforeend", html);
+    const parts = [];
+    for (let i = 0; i < slice.length; i++) {
+      const post = slice[i];
+      const divInfo = formatDividerDate(post.date);
+      if (divInfo && divInfo.key !== lastRenderedDateKey) {
+        lastRenderedDateKey = divInfo.key;
+        parts.push(`<div class="tg-date-divider"><span>${Archive.escapeHtml(divInfo.label)}</span></div>`);
+      }
+      parts.push(postHtml(post, renderedCount + i));
+    }
+    feed.insertAdjacentHTML("beforeend", parts.join(""));
     const startIndex = renderedCount;
     renderedCount = upto;
     observeLazyImages(startIndex, renderedCount);
@@ -212,6 +275,7 @@
     currentList = list;
     renderedCount = 0;
     currentIndex = 0;
+    lastRenderedDateKey = null;
     feed.innerHTML = "";
     resetScroller(list.length);
     if (list.length === 0) {
@@ -636,15 +700,25 @@
 
   function switchSection(section) {
     currentSection = section;
-    document.querySelectorAll(".toggle-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.section === section);
-    });
+    const isUnnumbered = section === "unnumbered";
+    if (unnumberedBtn) {
+      unnumberedBtn.classList.toggle("active", isUnnumbered);
+      unnumberedBtn.setAttribute("aria-pressed", isUnnumbered ? "true" : "false");
+      unnumberedBtn.title = isUnnumbered ? "Back to numbered posts" : "View unnumbered posts";
+    }
     searchInput.value = "";
+    if (searchClearBtn) searchClearBtn.style.display = "none";
+    if (searchKbd) searchKbd.style.display = "";
     closeDropdown();
-    searchMeta.textContent = DEFAULT_HINT;
+    searchInput.placeholder = isUnnumbered
+      ? "Search unnumbered posts…"
+      : "Jump to post # or search captions…";
+    searchMeta.textContent = isUnnumbered
+      ? "Showing unnumbered posts — click Unnumbered again to return to the main archive."
+      : DEFAULT_HINT;
     searchMeta.classList.remove("hint-jump");
-    const activeBase = section === "numbered" ? allPosts : unnumberedPosts;
-    resetFeed(getOrderedList(activeBase, currentOrder, section === "numbered"));
+    const activeBase = isUnnumbered ? unnumberedPosts : allPosts;
+    resetFeed(getOrderedList(activeBase, currentOrder, !isUnnumbered));
   }
 
   async function init() {
@@ -669,6 +743,8 @@
     totalStat.textContent = main.length;
     rangeStat.textContent = currentOrder === "desc" ? `${maxId} – 1` : `1 – ${maxId}`;
     missingStat.textContent = missingCount;
+    if (unnumberedStat) unnumberedStat.textContent = unnumbered.length;
+    if (tgHeaderCount) tgHeaderCount.textContent = `${main.length.toLocaleString()} messages`;
 
     renderRecentUpdates(main);
 
@@ -682,6 +758,12 @@
     searchInput.addEventListener("input", () => {
       clearTimeout(searchDebounceTimer);
       const val = searchInput.value;
+      if (searchClearBtn) {
+        searchClearBtn.style.display = val.length > 0 ? "flex" : "none";
+      }
+      if (searchKbd) {
+        searchKbd.style.display = val.length > 0 ? "none" : "";
+      }
       if (!val.trim()) {
         renderDropdown("");
         return;
@@ -690,6 +772,26 @@
       searchDebounceTimer = setTimeout(() => {
         renderDropdown(val);
       }, isNum ? 16 : 80);
+    });
+
+    if (searchClearBtn) {
+      searchClearBtn.addEventListener("click", () => {
+        searchInput.value = "";
+        searchClearBtn.style.display = "none";
+        if (searchKbd) searchKbd.style.display = "";
+        renderDropdown("");
+        searchInput.focus();
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+        if (tag !== "input" && tag !== "textarea") {
+          e.preventDefault();
+          searchInput.focus();
+        }
+      }
     });
 
     searchInput.addEventListener("keydown", (e) => {
@@ -733,11 +835,18 @@
       if (!e.target.closest(".search-wrap")) closeDropdown();
     });
 
-    if (sectionToggle) {
-      sectionToggle.addEventListener("click", (e) => {
-        const btn = e.target.closest(".toggle-btn");
-        if (!btn) return;
-        switchSection(btn.dataset.section);
+    if (unnumberedBtn) {
+      unnumberedBtn.addEventListener("click", () => {
+        switchSection(currentSection === "numbered" ? "unnumbered" : "numbered");
+      });
+    }
+
+    if (backToTopBtn) {
+      window.addEventListener("scroll", () => {
+        backToTopBtn.classList.toggle("visible", window.scrollY > 500);
+      }, { passive: true });
+      backToTopBtn.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
     }
 

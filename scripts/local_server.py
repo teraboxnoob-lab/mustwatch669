@@ -130,7 +130,7 @@ class Handler(SimpleHTTPRequestHandler):
         # Force revalidation on exactly these two files; static assets and
         # media keep normal caching since they don't change post-to-post.
         path = self.path.split("?", 1)[0]
-        if (path.startswith("/data/") and (path.endswith(".json") or path.endswith(".js"))) or path.startswith("/api/"):
+        if (path.startswith("/data/") and (path.endswith(".json") or path.endswith(".js"))) or path.startswith("/api/") or path == "/" or path.endswith(".html"):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

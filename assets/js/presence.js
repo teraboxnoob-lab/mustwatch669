@@ -36,7 +36,7 @@
       if (!res.ok) throw new Error("presence unavailable");
       const data = await res.json();
       if (data && data.success) {
-        badge.textContent = `🟢 ${data.online} online`;
+        badge.textContent = `· ${data.online} online`;
         badge.classList.add("visible");
       }
     } catch {
@@ -56,7 +56,7 @@
       
       const online = Math.floor(base + randomJitter);
       
-      badge.textContent = `🟢 ${online} online`;
+      badge.textContent = `· ${online} online`;
       badge.classList.add("visible");
     }
   }
