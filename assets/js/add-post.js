@@ -22,6 +22,8 @@
 
   let editMode = null; // null = add mode, or { postId, isUnnumbered }
   let selectedFiles = []; // array of File objects staged for upload
+  let expectedNextId = null;
+  let existingIds = new Set();
 
   function extractLinks(text) {
     const matches = text.match(URL_RE) || [];
@@ -54,7 +56,7 @@
     const links = extractLinks(postTextInput.value);
     linkPreview.innerHTML = links.length
       ? `<strong>${links.length} link${links.length === 1 ? "" : "s"} detected:</strong> ` +
-        links.map((l) => `<span class="link-chip">${Archive.escapeHtml(l)}</span>`).join(" ")
+      links.map((l) => `<span class="link-chip">${Archive.escapeHtml(l)}</span>`).join(" ")
       : `<span class="hint">No links detected yet — links are pulled from "LINK - https://..." style text automatically.</span>`;
   });
   postTextInput.dispatchEvent(new Event("input"));
@@ -62,23 +64,23 @@
   function renderStagedMedia() {
     mediaPreview.innerHTML = "";
     if (selectedFiles.length === 0) return;
-    
+
     const grid = document.createElement("div");
     grid.className = "staged-media-grid";
-    
+
     selectedFiles.forEach((file, index) => {
       const item = document.createElement("div");
       item.className = "staged-media-item";
-      
+
       item.draggable = true;
-      
+
       const objectUrl = URL.createObjectURL(file);
       if (file.type.startsWith("video/")) {
         item.innerHTML = `<video src="${objectUrl}" muted></video>`;
       } else {
         item.innerHTML = `<img src="${objectUrl}" alt="Preview" />`;
       }
-      
+
       const removeBtn = document.createElement("button");
       removeBtn.className = "staged-media-remove";
       removeBtn.innerHTML = "✕";
@@ -87,7 +89,7 @@
         selectedFiles.splice(index, 1);
         renderStagedMedia();
       };
-      
+
       item.addEventListener("dragstart", (e) => {
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", index);
@@ -129,11 +131,11 @@
           renderStagedMedia();
         }
       });
-      
+
       item.appendChild(removeBtn);
       grid.appendChild(item);
     });
-    
+
     mediaPreview.appendChild(grid);
   }
 
@@ -251,10 +253,23 @@
         formStatus.textContent = `Saved POST ${result.post_id} — ${result.media_saved} media file(s), ${result.links_found} link(s). Refresh the home page to see it.`;
         formStatus.classList.add("success");
         form.reset();
+        postNumberField.style.display = "block";
+        postIdInput.required = true;
         postDateInput.value = toLocalDatetimeValue(new Date());
         postTextInput.dispatchEvent(new Event("input"));
         selectedFiles = [];
         renderStagedMedia();
+
+        if (!isUnnumbered) {
+          const savedNum = parseInt(result.post_id, 10);
+          if (!isNaN(savedNum)) {
+            existingIds.add(savedNum);
+            expectedNextId = Math.max(expectedNextId || 1, savedNum + 1);
+          }
+        }
+        if (expectedNextId !== null) {
+          postIdInput.value = expectedNextId;
+        }
       }
     } catch (err) {
       const isNetworkError = err instanceof TypeError;
@@ -277,7 +292,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const editParam = params.get("edit");
-    
+
     if (editParam !== null) {
       const isUnnumbered = params.get("unnumbered") === "true";
       await loadEditTarget(editParam, isUnnumbered);
@@ -285,28 +300,31 @@
       try {
         const posts = await Archive.loadMain();
         if (posts && posts.length > 0) {
+          existingIds = new Set(posts.map(p => p.post_id));
           const lastPost = posts[posts.length - 1];
           if (typeof lastPost.post_id === "number") {
-            const nextId = lastPost.post_id + 1;
-            postIdInput.value = nextId;
-            
-            const existingIds = new Set(posts.map(p => p.post_id));
-            postIdInput.addEventListener("input", () => {
-              const val = parseInt(postIdInput.value, 10);
-              if (existingIds.has(val)) {
-                formStatus.textContent = "Warning: Post #" + val + " already exists. Checking 'Overwrite' will replace it.";
-                formStatus.className = "form-status warning";
-              } else if (val !== nextId && !isNaN(val)) {
-                formStatus.textContent = "Notice: Expected next post to be #" + nextId;
-                formStatus.className = "form-status hint";
-              } else {
-                formStatus.textContent = "";
-                formStatus.className = "form-status";
-              }
-            });
-            postIdInput.dispatchEvent(new Event("input"));
+            expectedNextId = lastPost.post_id + 1;
+            postIdInput.value = expectedNextId;
           }
+        } else {
+          expectedNextId = 1;
+          postIdInput.value = 1;
         }
+
+        postIdInput.addEventListener("input", () => {
+          const val = parseInt(postIdInput.value, 10);
+          if (existingIds.has(val)) {
+            formStatus.textContent = "Warning: Post #" + val + " already exists. Checking 'Overwrite' will replace it.";
+            formStatus.className = "form-status warning";
+          } else if (expectedNextId !== null && val !== expectedNextId && !isNaN(val)) {
+            formStatus.textContent = "Notice: Expected next post to be #" + expectedNextId;
+            formStatus.className = "form-status hint";
+          } else {
+            formStatus.textContent = "";
+            formStatus.className = "form-status";
+          }
+        });
+        postIdInput.dispatchEvent(new Event("input"));
       } catch (e) {
         console.error("Could not autofill post ID:", e);
       }
