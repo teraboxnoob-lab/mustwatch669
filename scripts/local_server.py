@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import threading
+import time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 # Guards read-modify-write of the JSON data files: ThreadingHTTPServer runs
@@ -386,6 +387,22 @@ def update_bundle():
     )
     with open(os.path.join(data_dir, "website-posts-bundle.js"), "w", encoding="utf-8") as f:
         f.write(bundle_content)
+
+    version_tag = str(int(time.time()))
+    for html_name in ("index.html", "post.html"):
+        html_path = os.path.join(PROJECT_ROOT, html_name)
+        if not os.path.isfile(html_path):
+            continue
+        with open(html_path, "r", encoding="utf-8") as f:
+            html_text = f.read()
+        updated = re.sub(
+            r'data/website-posts-bundle\.js(?:\?v=[^"]*)?',
+            f"data/website-posts-bundle.js?v={version_tag}",
+            html_text,
+        )
+        if updated != html_text:
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(updated)
 
 
 def main():
